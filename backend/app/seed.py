@@ -6,6 +6,7 @@ import json
 import random
 import secrets
 from datetime import datetime, timedelta, timezone
+from itertools import product
 
 from . import db
 from .auth import hash_password
@@ -26,8 +27,24 @@ STAFF = [
 STUDENTS = {
     "2402": ["Алексеев Артём", "Белова Дарья", "Гусев Илья", "Ершова Мария", "Зайцев Никита", "Комарова Алина"],
     "2405": ["Лебедев Матвей", "Морозова Софья", "Новиков Кирилл", "Орлова Полина", "Павлов Егор", "Романова Ева"],
-    "2411": ["Соколов Тимур", "Тихонова Вера", "Уваров Глеб", "Фролова Ксения", "Чернов Марк", "Шилова Анна"],
+    "2401": ["Соколов Тимур", "Тихонова Вера", "Уваров Глеб", "Фролова Ксения", "Чернов Марк", "Шилова Анна"],
 }
+
+DEMO_GROUPS = tuple(str(number) for number in range(2401, 2409))
+DEMO_GROUP_SIZE = 25
+
+DEMO_SURNAMES = (
+    "Абрамов", "Андреев", "Баранов", "Белов", "Борисов", "Васильев", "Воронов", "Григорьев",
+    "Давыдов", "Денисов", "Егоров", "Захаров", "Ильин", "Киселёв", "Козлов", "Крылов",
+    "Лазарев", "Макаров", "Мельников", "Михайлов", "Никитин", "Попов", "Рыбаков", "Семёнов",
+    "Соловьёв", "Фёдоров", "Яковлев",
+)
+DEMO_NAMES = (
+    ("Александр", "Андрей", "Антон", "Владислав", "Даниил", "Иван", "Кирилл", "Максим",
+     "Михаил", "Николай", "Павел", "Роман"),
+    ("Александра", "Анастасия", "Валерия", "Виктория", "Дарья", "Екатерина", "Елизавета",
+     "Кира", "Мария", "Полина", "Софья", "Юлия"),
+)
 
 LATIN = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
                  ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
@@ -36,6 +53,54 @@ LATIN = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэ
 
 def translit(name):
     return "".join(LATIN.get(ch, ch) for ch in name.lower())
+
+
+def fill_demo_roster(conn, course_id):
+    """Дополняет список студентов демо-курса до 25 в каждой из восьми групп."""
+    groups = {r["name"]: r["id"] for r in db.q(
+        "SELECT id, name FROM course_groups WHERE course_id = ?", (course_id,), conn=conn)}
+    if groups.keys() - set(DEMO_GROUPS):
+        raise ValueError("В демо-курсе есть группы за пределами набора из восьми")
+
+    members = db.q("""SELECT full_name, email, group_id, role, is_active
+                      FROM course_members WHERE course_id = ?""", (course_id,), conn=conn)
+    counts = dict.fromkeys(groups.values(), 0)
+    for member in members:
+        if member["role"] == "student" and member["is_active"]:
+            group_id = member["group_id"]
+            if group_id not in counts or counts[group_id] >= DEMO_GROUP_SIZE:
+                raise ValueError("Текущий состав демо-курса нельзя дополнить до 25 студентов на группу")
+            counts[group_id] += 1
+
+    used_names = {member["full_name"] for member in members}
+    used_emails = {member["email"] for member in members}
+    used_emails.update(row["email"] for row in db.q(
+        "SELECT email FROM users WHERE email LIKE 'demo.dm.%@edu.hse.ru'", conn=conn))
+    names = list(product(DEMO_SURNAMES, DEMO_NAMES[0]))
+    names.extend(product((surname + "а" for surname in DEMO_SURNAMES), DEMO_NAMES[1]))
+    random.Random(42).shuffle(names)
+
+    def available_students():
+        for i, (surname, given_name) in enumerate(names, 1):
+            full_name = f"{surname} {given_name}"
+            email = f"demo.dm.{i:03}@edu.hse.ru"
+            if full_name not in used_names and email not in used_emails:
+                yield email, full_name
+
+    students = available_students()
+    added = 0
+    for name in DEMO_GROUPS:
+        group_id = groups.get(name)
+        if group_id is None:
+            group_id = db.exe("INSERT INTO course_groups (course_id, name) VALUES (?, ?)",
+                              (course_id, name), conn=conn)
+        for _ in range(DEMO_GROUP_SIZE - counts.get(group_id, 0)):
+            email, full_name = next(students)
+            db.exe("""INSERT INTO course_members (course_id, group_id, email, full_name, role)
+                      VALUES (?, ?, ?, ?, 'student')""",
+                   (course_id, group_id, email, full_name), conn=conn)
+            added += 1
+    return added
 
 
 def seed_demo(app):
@@ -254,3 +319,4 @@ def _seed(conn, upload_dir):
         member(c2, f"{translit(name.split()[0])}.{i}@edu.hse.ru", name, "student", g2)
     assignment(c2, "hw", "ДЗ 1. Классическая вероятность", "Задачи 1–5 из листка.", 4, 10, "by_criteria",
                [("Задачи 1–5", 8, None), ("Оформление", 2, None)])
+    fill_demo_roster(conn, c1)

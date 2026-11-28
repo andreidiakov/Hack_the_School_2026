@@ -127,7 +127,7 @@ function App() {
   const ctx = useMemo(() => ({ me, reloadMe: loadMe, toast, ...actions }), [me, loadMe, toast, actions]);
 
   if (path.startsWith('/f/')) {
-    return <AppContext.Provider value={ctx}><PublicForm token={path.split('/')[2]} />{toastView}</AppContext.Provider>;
+    return <AppContext.Provider value={ctx}><PublicForm key={path} token={path.split('/')[2]} />{toastView}</AppContext.Provider>;
   }
   if (me === undefined) return <Loading />;
   if (!me) {

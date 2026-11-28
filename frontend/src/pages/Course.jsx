@@ -36,7 +36,7 @@ export default function Course({ courseId, sub, notifications }) {
   else if ((m = sub.match(/^\/a\/(\d+)$/))) { active = 'assignments'; page = <AssignmentView key={`a${m[1]}`} ctx={ctx} aid={Number(m[1])} />; }
   else if (sub === '/queue') { active = 'queue'; page = <Queue ctx={ctx} />; }
   else if ((m = sub.match(/^\/r\/(\d+)$/))) { active = 'queue'; page = <Review key={`r${m[1]}`} ctx={ctx} rid={Number(m[1])} />; }
-  else if (sub === '/gradebook' && perm.is_manager) { active = 'gradebook'; page = <Gradebook ctx={ctx} />; }
+  else if (perm.is_manager && (m = sub.match(/^\/gradebook(?:\/(\d+))?$/))) { active = 'gradebook'; page = <Gradebook ctx={ctx} assignmentId={Number(m[1]) || null} />; }
   else if ((m = sub.match(/^\/s\/(\d+)$/))) { active = perm.is_manager ? 'gradebook' : 'queue'; page = <Submission key={`s${m[1]}`} ctx={ctx} sid={Number(m[1])} />; }
   else if (sub === '/stats' && perm.is_manager) { active = 'stats'; page = <Stats ctx={ctx} />; }
   else if (sub === '/rechecks' && perm.can_recheck) { active = 'rechecks'; page = <Rechecks ctx={ctx} />; }

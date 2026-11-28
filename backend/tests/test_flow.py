@@ -206,7 +206,8 @@ def test_full_flow(app, c):
     x = c.get(f"/api/courses/{cid}/gradebook.xlsx", headers=T)
     assert x.status_code == 200
     wb = load_workbook(io.BytesIO(x.data))
-    assert wb["Ведомость"].max_row == 5
+    assert wb["Ведомость"].max_row == 6
+    assert wb["Ведомость"]["A6"].value == "Средний балл"
 
     # изменение критериев после публикации — журнал и уведомления
     a = ok(c.get(f"/api/assignments/{aid}", headers=T))
