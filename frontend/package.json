@@ -1,0 +1,17 @@
+{
+  "name": "hooves-and-horns-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Фронтенд системы проверки ДЗ: React, собирается esbuild в backend/app/static",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}
