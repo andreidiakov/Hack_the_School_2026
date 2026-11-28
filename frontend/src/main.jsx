@@ -4,7 +4,7 @@ import { api, token } from './api';
 import { ROLE, fmtDateTime, navigate } from './lib';
 import { AppContext, Loading, useApp, useToast } from './ui';
 import { Login, Register } from './pages/Auth';
-import Home from './pages/Home';
+import Dashboard from './pages/Dashboard';
 import Course from './pages/Course';
 import PublicForm from './pages/PublicForm';
 import Profile from './pages/Profile';
@@ -19,7 +19,7 @@ function useHash() {
   return hash.replace(/^#/, '') || '/';
 }
 
-function Notifications({ unread, onRead }) {
+function Notifications({ unread, onRead, sidebar }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(null);
   const toggle = async () => {
@@ -41,8 +41,9 @@ function Notifications({ unread, onRead }) {
   }, [open]);
   return (
     <div className="notif">
-      <button type="button" className="icon-btn bell" onClick={toggle} aria-label="Уведомления">
+      <button type="button" className={sidebar ? 'dash-nav-item' : 'icon-btn bell'} onClick={toggle} aria-expanded={open} aria-label="Уведомления">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4h4" /></svg>
+        {sidebar && 'Уведомления'}
         {unread > 0 && <span className="bell-dot">{unread > 9 ? '9+' : unread}</span>}
       </button>
       {open && (
@@ -139,16 +140,16 @@ function App() {
   }
   if (path === '/login' || path === '/register') { navigate('#/'); return null; }
 
-  let page;
   const m = path.match(/^\/c\/(\d+)(\/.*)?$/);
-  if (m) page = <Course key={m[1]} courseId={Number(m[1])} sub={m[2] || ''} />;
-  else if (path === '/profile') page = <Profile />;
-  else page = <Home />;
+  const notifications = <Notifications sidebar unread={me.unread} onRead={() => actions.setUnread(0)} />;
+  let page;
+  if (m) page = <Course key={m[1]} courseId={Number(m[1])} sub={m[2] || ''} notifications={notifications} />;
+  else if (path === '/profile') page = <><TopBar me={me} path={path} /><main className="page"><Profile /></main></>;
+  else page = <Dashboard path={path} notifications={notifications} />;
 
   return (
     <AppContext.Provider value={ctx}>
-      <TopBar me={me} path={path} />
-      <main className="page">{page}</main>
+      {page}
       {toastView}
     </AppContext.Provider>
   );

@@ -1,5 +1,5 @@
 import { ROLE, useLoad } from '../lib';
-import { Badge, ErrorBox, Loading, Tabs } from '../ui';
+import { Badge, ErrorBox, Loading } from '../ui';
 import { AssignmentList, AssignmentView } from './Assignments';
 import AssignmentEditor from './AssignmentEditor';
 import Queue from './Queue';
@@ -9,12 +9,16 @@ import Submission from './Submission';
 import Stats from './Stats';
 import { RecheckCompare, Rechecks } from './Rechecks';
 import Members from './Members';
+import CourseLayout from './CourseLayout';
 import StudentCourse from './StudentCourse';
 
-export default function Course({ courseId, sub }) {
+export default function Course({ courseId, sub, notifications }) {
   const { data, error, loading, reload } = useLoad(`/courses/${courseId}`);
-  if (loading && !data) return <Loading />;
-  if (error) return <ErrorBox error={error} />;
+  if (!data) return (
+    <CourseLayout courseId={courseId} notifications={notifications}>
+      {loading ? <Loading /> : <ErrorBox error={error} onRetry={reload} />}
+    </CourseLayout>
+  );
   const { course, perm, me } = data;
   const base = `#/c/${courseId}`;
   const ctx = { ...data, courseId, base, reload };
@@ -23,6 +27,7 @@ export default function Course({ courseId, sub }) {
   let page;
   let active = '';
   if (!perm.is_staff) {
+    active = 'assignments';
     if ((m = sub.match(/^\/s\/(\d+)$/))) page = <Submission key={`s${m[1]}`} ctx={ctx} sid={Number(m[1])} />;
     else page = <StudentCourse ctx={ctx} />;
   } else if (sub === '' || sub === '/assignments') { active = 'assignments'; page = <AssignmentList ctx={ctx} />; }
@@ -39,17 +44,20 @@ export default function Course({ courseId, sub }) {
   else if (sub === '/members') { active = 'members'; page = <Members ctx={ctx} />; }
   else page = <ErrorBox error={{ message: 'Страница не найдена или недоступна для вашей роли' }} />;
 
-  const tabs = perm.is_staff ? [
-    { key: 'assignments', label: 'Задания', href: `${base}/assignments` },
-    { key: 'queue', label: 'Очередь проверки', href: `${base}/queue` },
-    perm.is_manager && { key: 'gradebook', label: 'Ведомость', href: `${base}/gradebook` },
-    perm.is_manager && { key: 'stats', label: 'Статистика', href: `${base}/stats` },
-    perm.can_recheck && { key: 'rechecks', label: 'Перепроверка', href: `${base}/rechecks` },
-    { key: 'members', label: 'Участники', href: `${base}/members` },
-  ].filter(Boolean) : [];
+  const items = perm.is_staff ? [
+    { key: 'assignments', icon: 'works', label: 'Задания', href: `${base}/assignments` },
+    { key: 'queue', icon: 'queues', label: 'Очередь проверки', href: `${base}/queue` },
+    perm.is_manager && { key: 'gradebook', icon: 'gradebooks', label: 'Ведомость', href: `${base}/gradebook` },
+    perm.is_manager && { key: 'stats', icon: 'stats', label: 'Статистика', href: `${base}/stats` },
+    perm.can_recheck && { key: 'rechecks', icon: 'rechecks', label: 'Перепроверка', href: `${base}/rechecks` },
+    { key: 'members', icon: 'members', label: 'Участники', href: `${base}/members` },
+  ].filter(Boolean) : [
+    { key: 'assignments', icon: 'works', label: 'Задания курса', href: base },
+    { key: 'works', icon: 'gradebooks', label: 'Мои работы', href: '#/works' },
+  ];
 
   return (
-    <div>
+    <CourseLayout courseId={courseId} notifications={notifications} items={items} active={active}>
       <div className="course-head">
         <div>
           <h1>{course.title}</h1>
@@ -57,8 +65,7 @@ export default function Course({ courseId, sub }) {
         </div>
         <Badge tone={perm.is_staff ? 'info' : 'neutral'}>{ROLE[me.role]}</Badge>
       </div>
-      {tabs.length > 0 && <Tabs items={tabs} active={active} />}
       {page}
-    </div>
+    </CourseLayout>
   );
 }
