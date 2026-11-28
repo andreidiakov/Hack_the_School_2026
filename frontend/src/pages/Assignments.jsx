@@ -206,68 +206,89 @@ export function AssignmentView({ ctx, aid }) {
   };
   const total = a.criteria.reduce((s, c) => s + c.max_points, 0);
 
+  const studentForm = a.form ? `#/f/${a.form.token}` : null;
+  const nav = [['view-main', 'Основное'], ['view-criteria', `Задачи и критерии · ${a.criteria.length}`], ['view-form', 'Форма сдачи']];
+
   return (
-    <div>
+    <div className="assignment-view">
       <a className="back" href={`${ctx.base}/assignments`}>← Все задания</a>
-      <div className="section-head">
-        <div>
-          <h2><Badge tone="type">{a.type_name}</Badge> {a.title}</h2>
-          <Badge tone={A_TONE[a.status]}>{A_STATUS[a.status]}</Badge>{' '}
-          <span className="muted">{FORMAT_NAME[a.grading_format]}, максимум {fmtScore(a.max_score)}</span>
-        </div>
-        {canEdit && (
-          <div className="actions">
-            <LinkButton href={`${ctx.base}/a/${aid}/edit`}>Редактировать</LinkButton>
-            {a.status === 'draft' && <Button onClick={() => act('/publish', 'POST', 'Задание опубликовано')}>Опубликовать</Button>}
-            {a.status === 'published' && <Button kind="secondary" onClick={() => setConfirm({ text: 'Закрыть приём работ? Форма перестанет принимать сдачи.', yes: 'Закрыть', run: () => act('/close', 'POST', 'Приём работ закрыт') })}>Закрыть приём</Button>}
-            {a.status === 'closed' && <Button kind="secondary" onClick={() => act('/reopen', 'POST', 'Приём работ снова открыт')}>Открыть приём</Button>}
-            {a.status === 'draft' && !a.has_submissions && <Button kind="danger" onClick={() => setConfirm({ text: 'Удалить черновик?', yes: 'Удалить', danger: true, run: () => act('', 'DELETE', 'Черновик удалён', () => navigate(`${ctx.base}/assignments`)) })}>Удалить</Button>}
-          </div>
-        )}
-      </div>
-
-      {a.status !== 'draft' && a.form && (
-        <Card title="Ссылка на форму сдачи">
-          {a.status === 'closed' && <Alert tone="warn">Приём закрыт — форма показывает задание, но не принимает работы.</Alert>}
-          <FormLink token={a.form.token} />
-        </Card>
-      )}
+      <header className="assignment-view-head">
+        <h2>{a.title}</h2><Badge tone={A_TONE[a.status]}>{A_STATUS[a.status]}</Badge>
+      </header>
       {a.status === 'draft' && <Alert>Это черновик: студенты его не видят, а ссылка на форму появится после публикации.</Alert>}
+      <div className="assignment-view-layout">
+        <div className="assignment-view-main">
+          <section id="view-main"><Card title="Основное">
+            {a.files.length > 0 && <div className="assignment-view-files">
+              {a.files.map((file) => <div className="assignment-view-file" key={file.id}>
+                <span className="assignment-view-pdf">PDF</span>
+                <span className="assignment-view-file-name"><small>Условие</small><strong>{file.name}</strong></span>
+                <LinkButton kind="secondary" href={fileUrl(file.id)} target="_blank" rel="noreferrer">Открыть</LinkButton>
+              </div>)}
+            </div>}
+            {a.description ? <p className="pre assignment-view-description">{a.description}</p> : a.files.length === 0 && <p className="muted">Условие пока не добавлено.</p>}
+            {canEdit && a.files.length === 0 && <AssignmentFiles a={a} canEdit onChange={reload} />}
+            <div className="assignment-view-deadlines">
+              <div><span>Сдача студентами</span><strong>{fmtDateTime(a.submission_deadline)}</strong><small>{relDeadline(a.submission_deadline)}</small></div>
+              <div><span>Проверка ассистентами</span><strong>{fmtDateTime(a.review_deadline)}</strong><small>После срока сдачи</small></div>
+            </div>
+            {canEdit && a.files.length > 0 && <details className="assignment-view-manage-files">
+              <summary>Управление файлами условия</summary><AssignmentFiles a={a} canEdit onChange={reload} />
+            </details>}
+          </Card></section>
 
-      <div className="grid-2">
-        <Card title="Сроки и условие">
-          <dl className="dl">
-            <dt>Сдача до</dt><dd>{fmtDateTime(a.submission_deadline)} <span className="muted">({relDeadline(a.submission_deadline)})</span></dd>
-            <dt>Проверка до</dt><dd>{fmtDateTime(a.review_deadline)} <span className="muted">({relDeadline(a.review_deadline)})</span></dd>
-          </dl>
-          {a.description ? <p className="pre">{a.description}</p> : <p className="muted">Текст задания не добавлен.</p>}
-          <h4 className="subhead">Файлы задания</h4>
-          <AssignmentFiles a={a} canEdit={canEdit} onChange={reload} />
-        </Card>
-        <Card title={`Критерии${a.criteria.length ? ` · сумма ${fmtScore(total)}` : ''}`}>
-          {a.criteria.length === 0 ? <p className="muted">Критериев нет — проверяющий ставит общую оценку.</p> : (
-            <ol className="criteria">
-              {a.criteria.map((c) => (
-                <li key={c.id}><strong>{c.title}</strong> <span className="muted">— до {fmtScore(c.max_points)}</span>
-                  {c.description && <div className="muted small">{c.description}</div>}</li>
-              ))}
-            </ol>
-          )}
-          <h4 className="subhead">Поля формы</h4>
-          <ul className="plain-list">
-            {a.questions.map((q) => (
-              <li key={q.id}>{q.text} <span className="muted small">· {QTYPE_NAME[q.type]}{q.is_required ? ', обязательно' : ''}{q.options ? `: ${q.options.join(' / ')}` : ''}</span></li>
-            ))}
-          </ul>
-          {a.changes?.length > 0 && (
-            <>
-              <h4 className="subhead">История критериев</h4>
-              <ul className="plain-list small">
-                {a.changes.map((ch) => <li key={ch.id}>{fmtDateTime(ch.changed_at)} — {ch.author}: {ch.description}</li>)}
-              </ul>
-            </>
-          )}
-        </Card>
+          <section id="view-criteria"><Card title="Задачи и критерии" actions={<span>Итого за {a.type_name}: <strong>{fmtScore(total)} баллов</strong></span>}>
+            <p className="muted small assignment-view-intro">Каждая задача оценивается отдельно. Баллы и правила проверки указаны в раскрывающихся пунктах.</p>
+            {a.criteria.length === 0 ? <p className="muted">Критериев нет — проверяющий ставит общую оценку.</p> : (
+              <div className="assignment-view-criteria">
+                {a.criteria.map((c) => <details className="assignment-view-criterion" key={c.id}>
+                  <summary>
+                    <strong>{c.title}</strong>
+                    {c.description && <span className="assignment-view-criterion-preview">{c.description.split('\n')[0]}</span>}
+                    <b>{fmtScore(c.max_points)} б.</b><span className="assignment-view-chevron" aria-hidden="true">⌄</span>
+                  </summary>
+                  {c.description && <div className="assignment-view-criterion-body"><h4>Критерии оценивания</h4><p className="pre">{c.description}</p></div>}
+                </details>)}
+              </div>
+            )}
+            {a.changes?.length > 0 && <details id="view-history" className="assignment-view-history"><summary>История изменений</summary>
+              <ul className="plain-list small">{a.changes.map((ch) => <li key={ch.id}>{fmtDateTime(ch.changed_at)} — {ch.author}: {ch.description}</li>)}</ul>
+            </details>}
+          </Card></section>
+
+          <section id="view-form"><Card title="Форма сдачи" actions={studentForm && <a href={studentForm} target="_blank" rel="noreferrer">Как видит студент →</a>}>
+            <ul className="assignment-view-questions">
+              {a.questions.map((q) => <li key={q.id}><span>{q.type === 'file' ? '▤' : '☰'}</span><strong>{q.text}</strong>
+                <small>{QTYPE_NAME[q.type]}{q.is_required ? ' · обязательно' : ' · необязательно'}</small></li>)}
+            </ul>
+            <p className="muted small">ФИО и группу студент выбирает из ведомости.</p>
+          </Card></section>
+        </div>
+        <aside className="assignment-view-side">
+          <Card title={a.status === 'published' ? 'Задание опубликовано' : A_STATUS[a.status]}>
+            <p className="muted small">Студенты видят задание и {a.status === 'published' ? 'могут сдавать работы.' : 'могут ознакомиться с условием.'}</p>
+            <dl>
+              <dt>Сдача</dt><dd>{fmtDateTime(a.submission_deadline)}</dd>
+              <dt>Проверка</dt><dd>{fmtDateTime(a.review_deadline)}</dd>
+              <dt>Задач</dt><dd>{a.criteria.length}</dd>
+              <dt>Максимум</dt><dd>{fmtScore(a.max_score)} баллов</dd>
+            </dl>
+            {canEdit && <div className="stack">
+              <LinkButton href={`${ctx.base}/a/${aid}/edit`}>Редактировать</LinkButton>
+              {a.status === 'draft' && <Button kind="secondary" onClick={() => act('/publish', 'POST', 'Задание опубликовано')}>Опубликовать</Button>}
+              {a.status === 'published' && <Button kind="secondary" onClick={() => setConfirm({ text: 'Закрыть приём работ? Форма перестанет принимать сдачи.', yes: 'Закрыть', run: () => act('/close', 'POST', 'Приём работ закрыт') })}>Закрыть приём</Button>}
+              {a.status === 'closed' && <Button kind="secondary" onClick={() => act('/reopen', 'POST', 'Приём работ снова открыт')}>Открыть приём</Button>}
+              {a.status === 'draft' && !a.has_submissions && <Button kind="danger" onClick={() => setConfirm({ text: 'Удалить черновик?', yes: 'Удалить', danger: true, run: () => act('', 'DELETE', 'Черновик удалён', () => navigate(`${ctx.base}/assignments`)) })}>Удалить черновик</Button>}
+            </div>}
+            {studentForm && <LinkButton kind="secondary" href={studentForm} target="_blank" rel="noreferrer">Предпросмотр для студента</LinkButton>}
+            {a.status !== 'draft' && a.form && <FormLink token={a.form.token} />}
+          </Card>
+          <nav aria-label="Разделы задания" className="assignment-editor-nav">
+            {nav.map(([id, label]) => <button type="button" key={id}
+              onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>{label}</button>)}
+            {!!a.changes?.length && <button type="button" onClick={() => document.getElementById('view-history')?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>История изменений</button>}
+          </nav>
+        </aside>
       </div>
       {ctx.perm.is_manager && a.status !== 'draft' && <Distribution a={a} ctx={ctx} />}
       {confirm && <Confirm text={confirm.text} yes={confirm.yes} danger={confirm.danger} onYes={confirm.run} onClose={() => setConfirm(null)} />}

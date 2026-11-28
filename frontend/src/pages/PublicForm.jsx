@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, publicFileUrl } from '../api';
 import { Icon } from '../dashboardIcons';
-import { fmtSize, isPast, plural, useLoad } from '../lib';
+import { fmtSize, isPast, plural, splitAssignmentTitle, useLoad } from '../lib';
 import { Alert, Button, Card, ErrorBox, Loading, useApp } from '../ui';
 
 const typeLabels = { hw: 'Домашнее задание', test: 'Контрольная работа', mini_test: 'Мини-контрольная работа' };
 const deadlineFormat = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const normalize = (value) => value.toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
 
-function StudentPicker({ students, selected, onSelect }) {
+function StudentPicker({ students, selected, onSelect, disabled }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(-1);
   const [focused, setFocused] = useState(false);
@@ -37,12 +37,13 @@ function StudentPicker({ students, selected, onSelect }) {
   return (
     <>
       <label htmlFor="pf-student" className="pf-label">Найдите себя в ведомости по фамилии</label>
-      <div className="pf-search">
+      <div className={`pf-search${disabled ? ' is-disabled' : ''}`}>
         <Icon name="search" />
         <input id="pf-student" ref={field} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={open}
+          disabled={disabled}
           aria-controls={open ? 'pf-results' : undefined}
           aria-activedescendant={open && matches[active] ? `pf-student-${matches[active].id}` : undefined}
-          value={selected?.full_name ?? query} placeholder="Введите фамилию"
+          value={selected?.full_name ?? query} placeholder={disabled ? 'Сначала выберите группу' : 'Введите фамилию'}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
           onChange={(e) => { onSelect(null); setQuery(e.target.value); setActive(-1); }}
           onKeyDown={(e) => {
@@ -59,7 +60,7 @@ function StudentPicker({ students, selected, onSelect }) {
           }} />
         {selected && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { onSelect(null); setQuery(''); field.current.focus(); }}>Изменить</button>}
       </div>
-      {selected && <p className="pf-selected"><Icon name="check" />Группа {selected.group}</p>}
+      {selected && <p className="pf-selected"><Icon name="check" />{selected.full_name}</p>}
       {open && <ul className="pf-results" id="pf-results" role="listbox" aria-label="Студенты">
         {matches.map((s, i) => <li key={s.id} id={`pf-student-${s.id}`} role="option" aria-selected={i === active}
           onMouseDown={(e) => e.preventDefault()} onClick={() => select(s)}>
@@ -125,7 +126,8 @@ function FileQuestion({ question, files, onChange }) {
 export default function PublicForm({ token }) {
   const { me } = useApp() || {};
   const { data: form, error, loading, reload } = useLoad(`/public/forms/${token}`);
-  const [memberChoice, setMemberChoice] = useState(undefined);
+  const [memberChoice, setMemberChoice] = useState(null);
+  const [groupChoice, setGroupChoice] = useState('');
   const [values, setValues] = useState({});
   const [files, setFiles] = useState({});
   const [submitError, setSubmitError] = useState(null);
@@ -137,14 +139,13 @@ export default function PublicForm({ token }) {
   const a = form.assignment;
   const late = isPast(a.submission_deadline);
   const days = Math.ceil((new Date(a.submission_deadline) - Date.now()) / 86400000);
-  const students = form.groups.flatMap((g) => g.students.map((s) => ({ ...s, group: g.name })));
-  const membership = me?.memberships.find((m) => m.course_id === form.course.id && m.role === 'student');
-  const memberId = memberChoice === undefined ? membership?.member_id : memberChoice;
+  const students = form.groups.filter((g) => String(g.id) === groupChoice)
+    .flatMap((g) => g.students.map((s) => ({ ...s, group: g.name })));
+  const memberId = memberChoice;
   const selected = students.find((student) => student.id === memberId);
   const missing = form.questions.filter((q) => q.is_required &&
     (q.type === 'file' ? !files[q.id]?.length : !values[q.id]?.trim()));
-  const prefix = a.title.match(new RegExp(`^${a.type_name}\\s*\\.?\\s*(?:№\\s*)?(\\d+)\\s*[.:—–-]?\\s*`, 'i'));
-  const title = prefix && a.title.slice(prefix[0].length) || a.title;
+  const { number, topic } = splitAssignmentTitle(a.title, a.type);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -190,8 +191,8 @@ export default function PublicForm({ token }) {
         <a href={me ? '#/' : '#/login'}>{me ? 'Личный кабинет' : 'Войти'}</a>
       </div>
       <header className="pf-heading">
-        <p className="pf-type">{typeLabels[a.type] || a.type_name}{prefix && ` ${prefix[1]}`}</p>
-        <h1>{title}</h1>
+        <p className="pf-type">{typeLabels[a.type] || a.type_name}{number && ` ${number}`}</p>
+        <h1>{topic}</h1>
         <div className="pf-badges">
           <span><Icon name="clock" />Дедлайн: {deadlineFormat.format(new Date(a.submission_deadline))}</span>
           {form.is_open && (late ? <span className="pf-late">Дедлайн прошёл</span> :
@@ -219,7 +220,16 @@ export default function PublicForm({ token }) {
           <fieldset disabled={busy}>
             <section className="pf-step">
               <h2><span aria-hidden="true">1</span>Кто сдаёт</h2>
-              <StudentPicker students={students} selected={selected} onSelect={setMemberChoice} />
+              <label htmlFor="pf-group" className="pf-label">Группа <span aria-hidden="true">· обязательно</span></label>
+              <div className="pf-group-select">
+                <select id="pf-group" required value={groupChoice} onChange={(e) => { setGroupChoice(e.target.value); setMemberChoice(null); }}>
+                  <option value="" disabled>Сначала выберите группу</option>
+                  {form.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                </select>
+              </div>
+              <div className="pf-student-select">
+                <StudentPicker key={groupChoice || 'no-group'} students={students} selected={selected} onSelect={setMemberChoice} disabled={!groupChoice} />
+              </div>
             </section>
             {form.questions.map((q, index) => (
               <section className="pf-step" key={q.id}>

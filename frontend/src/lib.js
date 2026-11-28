@@ -29,6 +29,12 @@ export const REVIEW_TONE = { assigned: 'neutral', in_progress: 'info', done: 'ok
 export const A_STATUS = { draft: 'Черновик', published: 'Опубликовано', closed: 'Закрыто' };
 export const A_TONE = { draft: 'neutral', published: 'ok', closed: 'muted' };
 export const TYPE_NAME = { hw: 'ДЗ', mini_test: 'МКР', test: 'КР' };
+export function splitAssignmentTitle(title, type) {
+  const prefix = title.match(new RegExp(`^${TYPE_NAME[type]}\\s*\\.?\\s*(?:№\\s*)?(\\d+)\\s*[.:·—–-]?\\s*`, 'i'));
+  const topic = prefix && title.slice(prefix[0].length);
+  return topic ? { number: prefix[1], topic } : { number: '', topic: title };
+}
+
 export const FORMAT_NAME = { by_criteria: 'По пунктам', overall: 'Общая оценка' };
 export const QTYPE_NAME = { file: 'Файл', text: 'Текст', choice: 'Выбор варианта' };
 export const REASON_NAME = { manual: 'вручную', stats: 'по статистике', random: 'случайная', signal: 'по сигналу' };
