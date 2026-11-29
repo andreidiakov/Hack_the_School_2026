@@ -103,7 +103,7 @@ def public_submit(token):
             exe("INSERT INTO form_answers (submission_id, question_id, text_value, choice_value) VALUES (?, ?, ?, ?)",
                 (sid, qn["id"], v if qn["type"] == "text" else None, v if qn["type"] == "choice" else None))
     late = now > a["submission_deadline"]
-    if late:  # распределение уже прошло — назначаем проверяющего сразу
-        distribute_assignment(a["id"])
+    # каждая новая работа сразу получает проверяющего; пересданная остаётся у прежнего
+    distribute_assignment(a["id"])
     return {"submission_id": sid, "submitted_at": now, "late": late, "resubmitted": bool(existing),
             "student": st["full_name"], "assignment": a["title"]}

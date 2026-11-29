@@ -41,6 +41,11 @@ def criteria_of(aid, include_inactive=False):
     return q(f"SELECT * FROM criteria WHERE assignment_id = ? {cond} ORDER BY is_active DESC, position", (aid,))
 
 
+def public_criteria(rows):
+    """Критерии для студента: без правильных решений."""
+    return [{k: v for k, v in c.items() if k != "solution"} for c in rows]
+
+
 def files_of_assignment(aid):
     return q("SELECT id, name, mime_type, size_bytes FROM files WHERE assignment_id = ? ORDER BY id", (aid,))
 
@@ -62,7 +67,7 @@ def _clean_criteria(items, max_score, fmt):
         if pts <= 0:
             bad(f"Критерий «{title}»: баллы должны быть больше нуля")
         out.append({"id": c.get("id"), "title": title, "description": (c.get("description") or "").strip() or None,
-                    "max_points": pts})
+                    "solution": (c.get("solution") or "").strip() or None, "max_points": pts})
     if fmt == "by_criteria":
         if not out:
             bad("Для оценивания по пунктам нужен хотя бы один критерий")
@@ -121,8 +126,8 @@ def _clean_main(d, existing=None):
 
 
 def _snapshot(aid):
-    return [{"title": c["title"], "max_points": c["max_points"], "description": c["description"]}
-            for c in criteria_of(aid)]
+    return [{"title": c["title"], "max_points": c["max_points"], "description": c["description"],
+             "solution": c["solution"]} for c in criteria_of(aid)]
 
 
 def _write_criteria(aid, items):
@@ -134,12 +139,12 @@ def _write_criteria(aid, items):
     for pos, c in enumerate(items, start=1):
         cid = c.get("id")
         if cid in existing:
-            exe("UPDATE criteria SET position = ?, title = ?, description = ?, max_points = ?, is_active = 1 "
-                "WHERE id = ?", (pos, c["title"], c["description"], c["max_points"], cid))
+            exe("UPDATE criteria SET position = ?, title = ?, description = ?, solution = ?, max_points = ?, "
+                "is_active = 1 WHERE id = ?", (pos, c["title"], c["description"], c["solution"], c["max_points"], cid))
             keep.add(cid)
         else:
-            exe("INSERT INTO criteria (assignment_id, position, title, description, max_points) VALUES (?, ?, ?, ?, ?)",
-                (aid, pos, c["title"], c["description"], c["max_points"]))
+            exe("INSERT INTO criteria (assignment_id, position, title, description, solution, max_points) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (aid, pos, c["title"], c["description"], c["solution"], c["max_points"]))
     tail = len(items)
     for cid in existing:
         if cid in keep:
@@ -167,8 +172,8 @@ def _describe_change(before, after):
     parts = []
     added = [t for t in a if t not in b]
     removed = [t for t in b if t not in a]
-    changed = [t for t in a if t in b and (a[t]["max_points"] != b[t]["max_points"] or
-                                           a[t]["description"] != b[t]["description"])]
+    changed = [t for t in a if t in b and any(a[t].get(k) != b[t].get(k)
+                                              for k in ("max_points", "description", "solution"))]
     if added:
         parts.append("добавлены: " + ", ".join(f"«{t}»" for t in added))
     if removed:
@@ -188,7 +193,7 @@ def assignment_payload(a, staff):
     form = form_of(a["id"])
     out = dict(a)
     out["type_name"] = TYPE_NAMES[a["type"]]
-    out["criteria"] = criteria_of(a["id"])
+    out["criteria"] = criteria_of(a["id"]) if staff else public_criteria(criteria_of(a["id"]))
     out["questions"] = questions_of(form["id"]) if form else []
     out["files"] = files_of_assignment(a["id"])
     out["form"] = {"token": form["token"], "is_open": bool(form["is_open"])} if form else None
@@ -372,4 +377,4 @@ def now_passed(ts):
     return ts <= now_iso()
 
 
-__all__ = ["assignment_or_404", "criteria_of", "questions_of", "form_of", "TYPE_NAMES", "g"]
+__all__ = ["assignment_or_404", "criteria_of", "public_criteria", "questions_of", "form_of", "TYPE_NAMES", "g"]

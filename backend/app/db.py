@@ -41,6 +41,14 @@ def connect(path):
     return conn
 
 
+def migrate(conn):
+    """Досоздаёт колонки, появившиеся после создания базы. Новые базы получают их из schema.sql."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(criteria)")}
+    if "solution" not in cols:
+        conn.execute("ALTER TABLE criteria ADD COLUMN solution TEXT")
+        conn.commit()
+
+
 def init_db(path):
     """Создаёт схему, если базы ещё нет. Возвращает True, если база создана сейчас."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -48,6 +56,7 @@ def init_db(path):
     try:
         exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
         if exists:
+            migrate(conn)
             return False
         with open(SCHEMA_PATH, encoding="utf8") as f:
             conn.executescript(f.read())

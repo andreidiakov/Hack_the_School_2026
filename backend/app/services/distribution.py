@@ -64,11 +64,20 @@ def _get_student_history(course_id, assignment_id, conn=None):
 def _get_group_stats(course_id, conn=None):
     """Группы студентов и статистика проверок по группам (если есть в БД)."""
     try:
-        member_rows = q(
-            "SELECT id, group_name FROM course_members WHERE course_id = ?",
-            (course_id,),
-            conn=conn,
-        )
+        try:  # рабочая схема: группа — отдельная таблица course_groups
+            member_rows = q(
+                """SELECT cm.id, g.name AS group_name FROM course_members cm
+                   LEFT JOIN course_groups g ON g.id = cm.group_id
+                   WHERE cm.course_id = ?""",
+                (course_id,),
+                conn=conn,
+            )
+        except Exception:  # упрощённая схема (тесты): название группы прямо в course_members
+            member_rows = q(
+                "SELECT id, group_name FROM course_members WHERE course_id = ?",
+                (course_id,),
+                conn=conn,
+            )
         student_group = {
             r["id"]: r["group_name"] for r in member_rows if r["group_name"]
         }
@@ -373,16 +382,16 @@ def reassign_student_reviews(
 
 
 def tick(conn):
-    """Планировщик: распределяет работы заданий с прошедшим дедлайном."""
+    """Планировщик-подстраховка: распределяет всё, что осталось без проверяющего
+    (например, не хватило лимитов или в курсе ещё не было ассистентов)."""
     total = 0
     rows = q(
         """SELECT DISTINCT a.id
            FROM assignments a
            JOIN submissions s ON s.assignment_id = a.id
            WHERE a.status <> 'draft'
-             AND a.submission_deadline <= ?
              AND s.status = 'submitted'""",
-        (now_iso(),),
+        (),
         conn=conn,
     )
     for a in rows:

@@ -54,7 +54,7 @@ export default function CourseLayout({ courseId, items = [], active, notificatio
       <PanelButton expanded buttonRef={sidebarButton} onClick={toggle} />
     }>
       <div className="course-side-body">
-        <a className="dash-nav-item" href="#/"><Icon name="courses" />Мои курсы</a>
+        <a className="dash-nav-item" href="#/"><Icon name="courses" />Главная</a>
         {!!me.memberships.length && <select aria-label="Переключить курс" value={courseId}
           onChange={(e) => navigate(`#/c/${e.target.value}`)}>
           {me.memberships.map((m) => <option key={m.course_id} value={m.course_id}>{m.title} — {ROLE[m.role]}</option>)}

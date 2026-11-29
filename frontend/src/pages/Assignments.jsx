@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { api, fileUrl } from '../api';
 import {
   A_STATUS, A_TONE, FORMAT_NAME, QTYPE_NAME, REVIEW_STATUS, REVIEW_TONE, ROLE, SUB_STATUS, SUB_TONE,
-  fmtDateTime, fmtScore, fmtSize, isPast, navigate, relDeadline, useLoad,
+  fmtDateTime, fmtScore, fmtSize, isPast, navigate, plural, relDeadline, useLoad,
 } from '../lib';
+import { CriteriaText, countCriteria, firstLine } from '../rubric';
 import { Alert, Badge, Button, Card, Confirm, Empty, ErrorBox, LinkButton, Loading, useApp } from '../ui';
 
 export function AssignmentList({ ctx }) {
@@ -136,9 +137,8 @@ function Distribution({ a, ctx }) {
         {undistributed ? `Распределить сейчас (${undistributed})` : 'Всё распределено'}
       </Button>}>
       <p className="muted small">
-        {data.deadline_passed
-          ? 'Дедлайн сдачи прошёл: новые работы распределяются автоматически по мере поступления.'
-          : 'После дедлайна сдачи работы распределятся автоматически: поровну, с чередованием проверяющих у студента и с учётом лимитов.'}
+        Каждая новая работа сразу получает проверяющего: поровну, с чередованием проверяющих у студента и с учётом лимитов.
+        Работы без проверяющего бывают, только если у всех кончились лимиты, — их можно распределить кнопкой.
       </p>
       <div className="table-wrap">
         <table className="table">
@@ -237,18 +237,30 @@ export function AssignmentView({ ctx, aid }) {
             </details>}
           </Card></section>
 
-          <section id="view-criteria"><Card title="Задачи и критерии" actions={<span>Итого за {a.type_name}: <strong>{fmtScore(total)} баллов</strong></span>}>
-            <p className="muted small assignment-view-intro">Каждая задача оценивается отдельно. Баллы и правила проверки указаны в раскрывающихся пунктах.</p>
+          <section id="view-criteria"><Card title="Задачи и критерии" actions={a.grading_format === 'by_criteria'
+            ? <span>Итого за {a.type_name}: <strong>{fmtScore(total)} {plural(Math.round(total), 'балл', 'балла', 'баллов')}</strong></span>
+            : <span>Общая оценка до <strong>{fmtScore(a.max_score)}</strong></span>}>
+            <p className="muted small assignment-view-intro">{a.grading_format === 'by_criteria'
+              ? 'Каждая задача оценивается отдельно. Раскройте задачу, чтобы увидеть решение и критерии.'
+              : 'Проверяющий ставит одну оценку, задачи ниже — подсказка.'}</p>
             {a.criteria.length === 0 ? <p className="muted">Критериев нет — проверяющий ставит общую оценку.</p> : (
               <div className="assignment-view-criteria">
-                {a.criteria.map((c) => <details className="assignment-view-criterion" key={c.id}>
-                  <summary>
-                    <strong>{c.title}</strong>
-                    {c.description && <span className="assignment-view-criterion-preview">{c.description.split('\n')[0]}</span>}
-                    <b>{fmtScore(c.max_points)} б.</b><span className="assignment-view-chevron" aria-hidden="true">⌄</span>
-                  </summary>
-                  {c.description && <div className="assignment-view-criterion-body"><h4>Критерии оценивания</h4><p className="pre">{c.description}</p></div>}
-                </details>)}
+                {a.criteria.map((c, i) => {
+                  const n = countCriteria(c.description);
+                  const preview = [firstLine(c.solution), n ? `${n} ${plural(n, 'критерий', 'критерия', 'критериев')}` : ''].filter(Boolean).join(' · ');
+                  return <details className="assignment-view-criterion" key={c.id} open={i === 0 && a.criteria.length <= 3}>
+                    <summary>
+                      <strong>{c.title}</strong>
+                      <span className="assignment-view-criterion-preview">{preview}</span>
+                      {'solution' in c && !c.solution ? <span className="rubric-flag">Нет решения</span> : <span />}
+                      <b>{fmtScore(c.max_points)} б.</b><span className="assignment-view-chevron" aria-hidden="true">⌄</span>
+                    </summary>
+                    <div className="assignment-view-criterion-body">
+                      {c.solution && <><h4>Правильные решения</h4><p className="pre assignment-view-solution">{c.solution}</p></>}
+                      {c.description ? <><h4>Критерии</h4><CriteriaText text={c.description} /></> : <p className="muted small">Критериев нет.</p>}
+                    </div>
+                  </details>;
+                })}
               </div>
             )}
             {a.changes?.length > 0 && <details id="view-history" className="assignment-view-history"><summary>История изменений</summary>
@@ -266,7 +278,8 @@ export function AssignmentView({ ctx, aid }) {
         </div>
         <aside className="assignment-view-side">
           <Card title={a.status === 'published' ? 'Задание опубликовано' : A_STATUS[a.status]}>
-            <p className="muted small">Студенты видят задание и {a.status === 'published' ? 'могут сдавать работы.' : 'могут ознакомиться с условием.'}</p>
+            <p className="muted small">{a.status === 'draft' ? 'Черновик видят только сотрудники.'
+              : a.status === 'published' ? 'Студенты видят задание и могут сдавать работы.' : 'Студенты видят задание, приём работ закрыт.'}</p>
             <dl>
               <dt>Сдача</dt><dd>{fmtDateTime(a.submission_deadline)}</dd>
               <dt>Проверка</dt><dd>{fmtDateTime(a.review_deadline)}</dd>

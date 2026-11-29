@@ -7,17 +7,20 @@ from ..perm import MANAGERS, need_staff
 from ..services.notify import notify_member
 from . import body, bp
 from .assignments import TYPE_NAMES, criteria_of
-from .common import answers_of, files_of_submission, hidden_comments_of, review_items, submission_row
+from .common import answers_of, files_of_submission, hidden_comments_of, minutes_between, review_items, submission_row
 from .courses import course_or_404
 
 TODO = ("assigned", "in_progress")
 
 
 def _my_reviews(course_id, member_id):
-    return q("""SELECT r.id, r.kind, r.status, r.score, r.assigned_at, r.finished_at,
+    return q("""SELECT r.id, r.kind, r.status, r.score, r.assigned_at, r.started_at, r.finished_at,
                        a.id AS assignment_id, a.title AS assignment_title, a.type AS assignment_type,
-                       a.review_deadline, a.max_score, s.id AS submission_id, s.submitted_at,
-                       st.full_name AS student, g.name AS group_name
+                       a.review_deadline, a.submission_deadline, a.max_score, a.grading_format,
+                       s.id AS submission_id, s.submitted_at, s.submitted_at > a.submission_deadline AS late,
+                       st.full_name AS student, g.name AS group_name,
+                       (SELECT COUNT(*) FROM review_item_scores i WHERE i.review_id = r.id AND i.points IS NOT NULL) AS scored,
+                       (SELECT COUNT(*) FROM criteria k WHERE k.assignment_id = a.id AND k.is_active = 1) AS criteria_total
                 FROM reviews r
                 JOIN submissions s ON s.id = r.submission_id
                 JOIN assignments a ON a.id = s.assignment_id
@@ -69,8 +72,62 @@ def my_reviews(course_id):
                  (p["assignment_id"], m["id"]))
         p["limit"] = lim["max_submissions"] if lim else None
         p["left"] = p["total"] - p["done"]
+    for p in progress.values():
+        a = next(i for i in all_items if i["assignment_id"] == p["assignment_id"])
+        p["type_name"] = TYPE_NAMES[a["assignment_type"]]
+    done = [i for i in all_items if i["status"] == "done"]
+    today = now_iso()[:10]
+    minutes = [minutes_between(i["started_at"], i["finished_at"]) for i in done]
+    minutes = [x for x in minutes if x is not None]
     return {"items": items, "progress": sorted(progress.values(), key=lambda p: p["review_deadline"]),
-            "left": sum(1 for i in all_items if i["status"] in TODO)}
+            "left": sum(1 for i in all_items if i["status"] in TODO),
+            "counts": {"todo": sum(1 for i in all_items if i["status"] in TODO),
+                       "recheck": sum(1 for i in all_items if i["kind"] == "recheck"),
+                       "done": len(done)},
+            "stats": {"done": len(done),
+                      "today": sum(1 for i in done if (i["finished_at"] or "")[:10] == today),
+                      "avg_minutes": round(sum(minutes) / len(minutes)) if minutes else None}}
+
+
+def _next_key(i):
+    return (i["status"] != "in_progress", i["review_deadline"], i["submitted_at"])
+
+
+@bp.get("/me/review-summary")
+@login_required
+def review_summary():
+    """Что проверить, по всем курсам, где человек сотрудник: для главной."""
+    out = {"left": 0, "next": None, "nearest_deadline": None, "assignments": [], "rechecks": []}
+    todo_all = []
+    for m in q("""SELECT cm.id, cm.course_id, c.title FROM course_members cm JOIN courses c ON c.id = cm.course_id
+                  WHERE cm.user_id = ? AND cm.is_active = 1 AND cm.role IN ('teacher', 'senior_assistant', 'assistant')""",
+               (g.user["id"],)):
+        items = _my_reviews(m["course_id"], m["id"])
+        todo = [i for i in items if i["status"] in TODO]
+        todo_all += [{**i, "course_id": m["course_id"]} for i in todo]
+        by_assignment = {}
+        for i in items:
+            if i["kind"] != "primary":
+                continue
+            p = by_assignment.setdefault(i["assignment_id"], {
+                "course_id": m["course_id"], "course_title": m["title"], "assignment_id": i["assignment_id"],
+                "title": i["assignment_title"], "type_name": TYPE_NAMES[i["assignment_type"]],
+                "review_deadline": i["review_deadline"], "total": 0, "done": 0})
+            p["total"] += 1
+            p["done"] += i["status"] == "done"
+        out["assignments"] += [p for p in by_assignment.values() if p["done"] < p["total"]]
+        rechecks = [i for i in todo if i["kind"] == "recheck"]
+        if rechecks:
+            out["rechecks"].append({"course_id": m["course_id"], "course_title": m["title"], "left": len(rechecks),
+                                    "titles": sorted({i["assignment_title"] for i in rechecks})})
+    out["assignments"].sort(key=lambda p: p["review_deadline"])
+    out["left"] = len(todo_all)
+    if todo_all:
+        n = min(todo_all, key=_next_key)
+        out["next"] = {"course_id": n["course_id"], "review_id": n["id"], "student": n["student"],
+                       "assignment_title": n["assignment_title"], "in_progress": n["status"] == "in_progress"}
+        out["nearest_deadline"] = min(i["review_deadline"] for i in todo_all)
+    return out
 
 
 @bp.get("/courses/<int:course_id>/my-reviews/next")
@@ -79,7 +136,7 @@ def next_review(course_id):
     course_or_404(course_id)
     m = need_staff(course_id)
     todo = [i for i in _my_reviews(course_id, m["id"]) if i["status"] in TODO]
-    todo.sort(key=lambda i: (i["status"] != "in_progress", i["review_deadline"], i["submitted_at"]))
+    todo.sort(key=_next_key)
     return {"review_id": todo[0]["id"] if todo else None}
 
 

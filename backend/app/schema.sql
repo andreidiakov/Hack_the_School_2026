@@ -89,6 +89,7 @@ CREATE TABLE criteria (
   position INTEGER NOT NULL,
   title TEXT NOT NULL,
   description TEXT,
+  solution TEXT,
   max_points REAL NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   UNIQUE (assignment_id, position),

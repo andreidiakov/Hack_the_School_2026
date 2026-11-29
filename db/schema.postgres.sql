@@ -105,6 +105,7 @@ CREATE TABLE criteria (
   position smallint NOT NULL,
   title text NOT NULL,
   description text,
+  solution text,
   max_points numeric(4,2) NOT NULL,
   is_active boolean NOT NULL DEFAULT true,
   UNIQUE (assignment_id, position),

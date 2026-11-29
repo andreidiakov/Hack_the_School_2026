@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, fileUrl } from '../api';
-import { A_STATUS, A_TONE, QTYPE_NAME, TYPE_NAME, fmtDateTime, fmtScore, fmtSize, fromLocalInput, navigate, splitAssignmentTitle, toLocalInput } from '../lib';
+import { Icon } from '../dashboardIcons';
+import { A_STATUS, A_TONE, QTYPE_NAME, TYPE_NAME, fmtDateTime, fmtScore, fmtSize, fromLocalInput, navigate, plural, splitAssignmentTitle, toLocalInput } from '../lib';
+import { AutoTextarea, CriteriaEditor, countCriteria, firstLine } from '../rubric';
 import { Alert, Badge, Button, Card, ErrorBox, Field, LinkButton, Loading, useApp } from '../ui';
 
 const inDays = (d, h = 23, m = 59) => {
@@ -13,10 +15,60 @@ const inDays = (d, h = 23, m = 59) => {
 const emptyForm = () => ({
   type: 'hw', number: '', topic: '', description: '', grading_format: 'by_criteria', max_score: 10,
   submission_deadline: inDays(7), review_deadline: inDays(14),
-  criteria: [{ title: 'Решение', max_points: 7, description: '' }, { title: 'Оформление', max_points: 3, description: '' }],
+  criteria: [{ title: '', max_points: 10, description: '', solution: '' }],
   questions: [{ type: 'file', text: 'Файл с решением', options: null, is_required: true },
     { type: 'text', text: 'Комментарий для проверяющего', options: null, is_required: false }],
 });
+
+function RubricTask({ c, i, count, open, onToggle, onChange, onMove, onRemove }) {
+  const item = useRef(null);
+  const [dragOver, setDragOver] = useState(false);
+  const label = c.title.trim() || `Задача ${i + 1}`;
+  const preview = firstLine(c.solution) || firstLine(c.description);
+  const n = countCriteria(c.description);
+  return (
+    <div ref={item} className={`rubric-item${open ? ' is-open' : ''}${dragOver ? ' is-drop' : ''}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('text/x-task')) { e.preventDefault(); setDragOver(true); } }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => { e.preventDefault(); setDragOver(false); const from = Number(e.dataTransfer.getData('text/x-task')); if (!Number.isNaN(from)) onMove(from, i); }}
+      onDragEnd={() => item.current?.removeAttribute('draggable')}>
+      <div className="rubric-item-head">
+        <button type="button" className="rubric-grip" aria-label={`Переместить ${label}: стрелки вверх и вниз`}
+          onMouseDown={() => item.current?.setAttribute('draggable', 'true')}
+          onMouseUp={() => item.current?.removeAttribute('draggable')}
+          onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); onMove(i, i + (e.key === 'ArrowUp' ? -1 : 1)); } }}
+          onDragStart={(e) => { e.dataTransfer.setData('text/x-task', String(i)); e.dataTransfer.effectAllowed = 'move'; }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+        </button>
+        {open
+          ? <input className="rubric-title" value={c.title} onChange={(e) => onChange('title', e.target.value)} placeholder={`Задача ${i + 1}, например №164п`} aria-label="Номер или название задачи" autoFocus={!c.title && count > 1} />
+          : <button type="button" className="rubric-toggle" aria-expanded={false} onClick={onToggle}>
+            <strong>{label}</strong>
+            <span>{[preview, n ? `${n} ${plural(n, 'критерий', 'критерия', 'критериев')}` : 'критериев нет'].filter(Boolean).join(' · ')}</span>
+          </button>}
+        {!open && !c.solution.trim() && <span className="rubric-flag">Нет решения</span>}
+        <label className="rubric-points"><input type="number" min="0.25" step="0.25" value={c.max_points}
+          onChange={(e) => onChange('max_points', e.target.value)} aria-label={`Баллы за ${label}`} /><span>б.</span></label>
+        <div className="crit-tools">
+          <button type="button" className="icon-btn" onClick={onToggle} aria-expanded={open} aria-label={open ? `Свернуть ${label}` : `Развернуть ${label}`}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
+          {open && <button type="button" className="icon-btn" onClick={onRemove} aria-label={`Удалить ${label}`}><Icon name="trash" /></button>}
+        </div>
+      </div>
+      {open && <div className="rubric-item-body">
+        <Field label="Правильные решения" hint="Видят только сотрудники.">
+          <AutoTextarea value={c.solution} onChange={(e) => onChange('solution', e.target.value)}
+            placeholder={'Ответ: вывод неверен\nХод решения, контрпример или второй способ'} />
+        </Field>
+        <div className="field">
+          <label className="field-label" htmlFor={`crit-${i}`}>Критерии</label>
+          <CriteriaEditor id={`crit-${i}`} value={c.description} onChange={(v) => onChange('description', v)} />
+        </div>
+      </div>}
+    </div>
+  );
+}
 
 export default function AssignmentEditor({ ctx, aid }) {
   const { toast } = useApp();
@@ -42,10 +94,11 @@ export default function AssignmentEditor({ ctx, aid }) {
       setForm({
         type: a.type, ...splitAssignmentTitle(a.title, a.type), description: a.description || '', grading_format: a.grading_format,
         max_score: a.max_score, submission_deadline: a.submission_deadline, review_deadline: a.review_deadline,
-        criteria: a.criteria.map((c) => ({ id: c.id, title: c.title, max_points: c.max_points, description: c.description || '' })),
+        criteria: a.criteria.map((c) => ({ id: c.id, title: c.title, max_points: c.max_points, description: c.description || '', solution: c.solution || '' })),
         questions: a.questions.map((q) => ({ type: q.type, text: q.text, options: q.options, is_required: !!q.is_required })),
       });
-      setExpandedCriteria(new Set([Math.min(2, Math.max(0, a.criteria.length - 1))]));
+      const missing = a.criteria.findIndex((c) => !c.solution);
+      setExpandedCriteria(new Set([missing >= 0 ? missing : 0]));
       setLocked(a.has_submissions);
       setStatus(a.status);
     }).catch((err) => { if (!cancelled) setError(err); });
@@ -57,21 +110,32 @@ export default function AssignmentEditor({ ctx, aid }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const setCrit = (i, k, v) => setForm({ ...form, criteria: form.criteria.map((c, j) => (j === i ? { ...c, [k]: v } : c)) });
   const setQ = (i, k, v) => setForm({ ...form, questions: form.questions.map((q, j) => (j === i ? { ...q, [k]: v } : q)) });
-  const moveCrit = (i, d) => {
+  const moveCrit = (from, to) => {
+    if (to < 0 || to >= form.criteria.length || from === to) return;
     const next = [...form.criteria];
-    const j = i + d;
-    if (j < 0 || j >= next.length) return;
-    [next[i], next[j]] = [next[j], next[i]];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
     setForm({ ...form, criteria: next });
+    setExpandedCriteria((open) => new Set([...open].map((i) => (i === from ? to : from < to && i > from && i <= to ? i - 1 : from > to && i >= to && i < from ? i + 1 : i))));
   };
-  const sum = form.criteria.reduce((s, c) => s + (Number(c.max_points) || 0), 0);
-  const over = form.grading_format === 'by_criteria' && sum > Number(form.max_score);
+  const removeCrit = (i) => {
+    setForm({ ...form, criteria: form.criteria.filter((_, j) => j !== i) });
+    setExpandedCriteria((open) => new Set([...open].filter((j) => j !== i).map((j) => (j > i ? j - 1 : j))));
+  };
+  const isEmptyTask = (c) => !c.title.trim() && !c.description.trim() && !c.solution.trim();
+  const tasks = form.criteria.filter((c) => !isEmptyTask(c));
+  const byCriteria = form.grading_format === 'by_criteria';
+  const sum = Math.round(tasks.reduce((s, c) => s + (Number(c.max_points) || 0), 0) * 100) / 100;
+  const total = byCriteria ? sum : Number(form.max_score);
+  const over = byCriteria ? sum > 10 : sum > Number(form.max_score);
+  const badPoints = tasks.some((c) => !(Number(c.max_points) > 0));
+  const noSolution = form.criteria.map((c, i) => (isEmptyTask(c) || c.solution.trim() ? null : c.title.trim() || `Задача ${i + 1}`)).filter(Boolean);
 
   const title = form.number.trim() ? `${TYPE_NAME[form.type]} ${form.number.trim()} · ${form.topic.trim()}` : form.topic.trim();
   const publicLink = saved?.form && status !== 'draft' ? `#/f/${saved.form.token}` : null;
-  const sections = [['editor-main', 'Основное'], ['editor-criteria', 'Задачи и критерии'], ['editor-form', 'Форма сдачи']];
+  const sections = [['editor-main', 'Основное'], ['editor-criteria', `Задачи и критерии · ${tasks.length}`], ['editor-form', 'Форма сдачи']];
   const invalid = !/^\d*$/.test(form.number.trim()) || !form.topic.trim() || !form.submission_deadline || !form.review_deadline ||
-    form.review_deadline <= form.submission_deadline || over;
+    form.review_deadline <= form.submission_deadline || over || badPoints || (byCriteria && (!tasks.length || !(sum > 0)));
 
   const save = async (publish) => {
     if (busy || invalid) return;
@@ -83,8 +147,9 @@ export default function AssignmentEditor({ ctx, aid }) {
     const payload = {
       ...fields,
       title: unchanged ? saved.title : title,
-      max_score: Number(form.max_score),
-      criteria: form.criteria.filter((c) => c.title.trim()).map((c) => ({ ...c, max_points: Number(c.max_points) })),
+      max_score: total,
+      criteria: form.criteria.map((c, i) => ({ c, i })).filter(({ c }) => !isEmptyTask(c))
+        .map(({ c, i }) => ({ ...c, title: c.title.trim() || `Задача ${i + 1}`, max_points: Number(c.max_points) })),
       questions: form.questions.map((q) => ({
         ...q,
         options: q.type === 'choice' ? (Array.isArray(q.options) ? q.options : String(q.options || '').split(/\n|;/)).map((o) => o.trim()).filter(Boolean) : null,
@@ -106,7 +171,7 @@ export default function AssignmentEditor({ ctx, aid }) {
         setSaved(updated);
         setForm((current) => ({
           ...current,
-          criteria: updated.criteria.map((criterion) => ({ ...criterion, description: criterion.description || '' })),
+          criteria: updated.criteria.map((criterion) => ({ ...criterion, description: criterion.description || '', solution: criterion.solution || '' })),
         }));
       }
       if (pendingFiles.length) {
@@ -193,58 +258,31 @@ export default function AssignmentEditor({ ctx, aid }) {
             </div>
           </Card></section>
 
-          <section id="editor-criteria"><Card title="Задачи и критерии">
-            <div className="row">
-              <Field label="Формат">
-                <select value={form.grading_format} onChange={set('grading_format')}>
-                  <option value="by_criteria">По пунктам: балл и комментарий к каждому</option>
-                  <option value="overall">Общая оценка за задание</option>
-                </select>
-              </Field>
-              <Field label="Максимальная оценка" hint="Не больше 10">
-                <input type="number" min="0.5" max="10" step="0.5" value={form.max_score} onChange={set('max_score')} />
-              </Field>
-            </div>
-            <h4 className="subhead">
-              Задачи {form.grading_format === 'overall' && <span className="muted small">— критерии можно оставить как подсказку</span>}
-            </h4>
-            <p className="muted small rubric-intro">Каждая задача оценивается отдельно. Раскройте задачу, чтобы добавить правильное решение и критерии.</p>
-            <div className="crit-editor assignment-rubric">
-              {form.criteria.map((c, i) => (
-                <div className={`rubric-item${expandedCriteria.has(i) ? ' is-open' : ''}`} key={c.id || `n${i}`}>
-                  <div className="rubric-item-head">
-                    <span className="crit-num">⠿</span>
-                    <button type="button" className="rubric-toggle" aria-expanded={expandedCriteria.has(i)}
-                      onClick={() => setExpandedCriteria((current) => { const next = new Set(current); next.has(i) ? next.delete(i) : next.add(i); return next; })}>
-                      <strong>{c.title || `Пункт ${i + 1}`}</strong>
-                      {c.description && <span>{c.description}</span>}
-                    </button>
-                    <label className="rubric-points"><span>Баллов</span><input type="number" min="0.5" step="0.5" value={c.max_points}
-                      onChange={(e) => setCrit(i, 'max_points', e.target.value)} aria-label="Баллы" /></label>
-                    <div className="crit-tools">
-                      <button type="button" className="icon-btn" onClick={() => moveCrit(i, -1)} aria-label="Выше">↑</button>
-                      <button type="button" className="icon-btn" onClick={() => moveCrit(i, 1)} aria-label="Ниже">↓</button>
-                      <button type="button" className="icon-btn" onClick={() => setForm({ ...form, criteria: form.criteria.filter((_, j) => j !== i) })} aria-label="Удалить">×</button>
-                    </div>
-                  </div>
-                  {expandedCriteria.has(i) && <div className="rubric-item-body">
-                    <Field label="Название критерия">
-                      <input value={c.title} onChange={(e) => setCrit(i, 'title', e.target.value)} placeholder="Например, корректность решения" />
-                    </Field>
-                    <Field label="Правильные решения и критерии" hint="Опишите ход решения, баллы за отдельные шаги и типичные ошибки.">
-                      <textarea rows={4} value={c.description} onChange={(e) => setCrit(i, 'description', e.target.value)}
-                        placeholder={'Например:\n1 балл — верное решение\n−0,5 — ошибка в выкладках'} />
-                    </Field>
-                    <span className="muted small">При проверке этот текст увидят ассистенты.</span>
-                  </div>}
-                </div>
+          <section id="editor-criteria"><Card title="Задачи и критерии" actions={byCriteria
+            ? <span className={over ? 'text-error' : 'rubric-total'}>Итого за {TYPE_NAME[form.type]}: <strong>{fmtScore(sum)} {plural(Math.round(sum), 'балл', 'балла', 'баллов')}</strong></span>
+            : <span className="rubric-total">Общая оценка</span>}>
+            <div className="rubric-format" role="radiogroup" aria-label="Как оценивается задание">
+              {[['by_criteria', 'По задачам'], ['overall', 'Общая оценка']].map(([value, label]) => (
+                <label key={value} className={form.grading_format === value ? 'is-active' : ''}>
+                  <input type="radio" name="grading_format" value={value} checked={form.grading_format === value} onChange={set('grading_format')} />{label}
+                </label>
               ))}
+              {!byCriteria && <label className="rubric-max">Максимум
+                <input type="number" min="0.5" max="10" step="0.5" value={form.max_score} onChange={set('max_score')} aria-label="Максимальная оценка" />
+              </label>}
             </div>
-            <div className="crit-foot rubric-foot">
-              <Button kind="ghost" small onClick={() => { const index = form.criteria.length; setForm({ ...form, criteria: [...form.criteria, { title: '', max_points: 1, description: '' }] }); setExpandedCriteria(new Set([index])); }}>+ Добавить задачу</Button>
-              <span className={over ? 'text-error' : 'muted'}>Сумма: {fmtScore(sum)} из {fmtScore(form.max_score)}</span>
+            <p className="muted small rubric-intro">{byCriteria
+              ? 'Каждая задача оценивается отдельно, итог за задание — сумма баллов. Критерии пишите свободным текстом, как в документе.'
+              : 'Проверяющий ставит одну оценку. Задачи и критерии ниже — подсказка для проверки.'}</p>
+            <div className="assignment-rubric">
+              {form.criteria.map((c, i) => <RubricTask key={c.id || `n${i}`} c={c} i={i} count={form.criteria.length}
+                open={expandedCriteria.has(i)} onToggle={() => setExpandedCriteria((current) => { const next = new Set(current); next.has(i) ? next.delete(i) : next.add(i); return next; })}
+                onChange={(k, v) => setCrit(i, k, v)} onMove={moveCrit} onRemove={() => removeCrit(i)} />)}
             </div>
-            {aid && status !== 'draft' && <Alert tone="warn">Задание опубликовано: изменения критериев попадут в историю, ассистенты получат уведомление.</Alert>}
+            <div className="rubric-foot">
+              <Button kind="secondary" small onClick={() => { const index = form.criteria.length; setForm({ ...form, criteria: [...form.criteria, { title: '', max_points: 1, description: '', solution: '' }] }); setExpandedCriteria(new Set([index])); }}>+ Добавить задачу</Button>
+              {over && <span className="text-error small">{byCriteria ? 'Сумма за задание — не больше 10 баллов.' : 'Сумма баллов по задачам больше максимальной оценки.'}</span>}
+            </div>
           </Card></section>
 
           <section id="editor-form"><Card title="Форма сдачи" actions={publicLink &&
@@ -272,14 +310,20 @@ export default function AssignmentEditor({ ctx, aid }) {
         </div>
         <aside className="assignment-editor-side">
           <Card title={status === 'draft' ? 'Черновик задания' : status === 'published' ? 'Задание опубликовано' : A_STATUS[status]}>
-            <p className="muted small">Студенты видят задание. Правки критериев сохраняются в истории.</p>
+            <p className="muted small">{status === 'draft'
+              ? 'Черновик видят только сотрудники. Студенты увидят задание после публикации.'
+              : status === 'published'
+                ? 'Студенты видят задание. Правки критериев сохранятся в истории, ассистенты получат уведомление.'
+                : 'Приём работ закрыт. Правки критериев сохранятся в истории.'}</p>
             <dl>
               <dt>Сдача</dt><dd>{fmtDateTime(form.submission_deadline)}</dd>
               <dt>Проверка</dt><dd>{fmtDateTime(form.review_deadline)}</dd>
-              <dt>Задач</dt><dd>{form.criteria.filter((c) => c.title.trim()).length}</dd>
-              <dt>Максимум</dt><dd>{fmtScore(form.max_score)} баллов</dd>
+              <dt>Задач</dt><dd>{tasks.length}</dd>
+              <dt>Максимум</dt><dd>{fmtScore(total)} {plural(Math.round(total), 'балл', 'балла', 'баллов')}</dd>
             </dl>
-            {over && <p className="text-error small">Сумма критериев превышает максимальный балл.</p>}
+            {over && <p className="side-problem is-error">{byCriteria ? 'Сумма по задачам больше 10 баллов.' : 'Сумма по задачам больше максимальной оценки.'}</p>}
+            {badPoints && <p className="side-problem is-error">У каждой задачи баллы должны быть больше нуля.</p>}
+            {noSolution.length > 0 && <p className="side-problem">Нет правильного решения: {noSolution.join(', ')}</p>}
             {form.submission_deadline && form.review_deadline && form.review_deadline <= form.submission_deadline &&
               <p className="text-error small">Дедлайн проверки должен быть позже дедлайна сдачи.</p>}
             <div className="stack">

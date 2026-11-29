@@ -14,4 +14,4 @@ def health():
 
 # регистрация маршрутов
 from . import (assignments, auth, courses, distribution, files, gradebook, members,  # noqa: E402,F401
-               public, rechecks, reviews, stats, student, submissions)
+               public, rechecks, reviews, simulation, stats, student, submissions)

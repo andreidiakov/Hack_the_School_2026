@@ -102,6 +102,12 @@ def test_full_flow(app, c):
     token = a["form"]["token"]
     qfile, qchoice = a["questions"][0]["id"], a["questions"][1]["id"]
 
+    # лимиты задаются до сдач: работы распределяются в момент сдачи.
+    # Петрову — одна работа, старший ассистент в этом задании не проверяет.
+    senior = next(m for m in members if m["email"] == "senior@hse.ru")
+    ok(c.put(f"/api/assignments/{aid}/limits", json={"member_id": a1["id"], "max_submissions": 1}, headers=S))
+    ok(c.put(f"/api/assignments/{aid}/limits", json={"member_id": senior["id"], "max_submissions": 0}, headers=S))
+
     # публичная форма: студент выбирает себя
     form = ok(c.get(f"/api/public/forms/{token}"))
     studs = {s["full_name"]: s["id"] for g in form["groups"] for s in g["students"]}
@@ -113,16 +119,18 @@ def test_full_flow(app, c):
         ok(c.post(f"/api/public/forms/{token}/submit", content_type="multipart/form-data",
                   data={"member_id": studs[name], f"q_{qchoice}": "2",
                         f"f_{qfile}": (io.BytesIO(name.encode()), "решение.txt")}))
-    # пересдача до проверки разрешена
+    # каждая работа получила проверяющего сразу при сдаче, до дедлайна
+    d = ok(c.get(f"/api/assignments/{aid}/distribution", headers=S))
+    assert all(x["review_id"] for x in d["submissions"])
+    # пересдача, пока проверку не начали, разрешена и остаётся у того же проверяющего
+    before = {x["student"]: x["reviewer_id"] for x in d["submissions"]}
     ok(c.post(f"/api/public/forms/{token}/submit", content_type="multipart/form-data",
               data={"member_id": studs["Алексеев Артём"], f"q_{qchoice}": "1",
                     f"f_{qfile}": (io.BytesIO(b"v2"), "v2.txt")}))
-
-    # лимит и распределение
-    ok(c.put(f"/api/assignments/{aid}/limits", json={"member_id": a1["id"], "max_submissions": 1}, headers=S))
-    dist = ok(c.post(f"/api/assignments/{aid}/distribute", headers=S))
-    assert dist == {"assigned": 4, "left": 0}
+    # вручную распределять нечего
+    assert ok(c.post(f"/api/assignments/{aid}/distribute", headers=S)) == {"assigned": 0, "left": 0}
     d = ok(c.get(f"/api/assignments/{aid}/distribution", headers=S))
+    assert {x["student"]: x["reviewer_id"] for x in d["submissions"]} == before
     by = {r["full_name"]: r["assigned"] for r in d["reviewers"]}
     assert by["Петров"] == 1 and by["Кузнецова"] == 3
 
