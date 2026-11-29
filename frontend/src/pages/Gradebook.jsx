@@ -68,9 +68,8 @@ export default function Gradebook({ ctx, assignmentId }) {
     return groupOrder.compare(a, b);
   });
   const details = sheet ? detailColumns(sheet) : [];
-  const count = 2 + (sheet ? details.length + 1 : assignments.length + (assignments.length ? 2 : 0));
+  const count = 2 + (sheet ? details.length + 1 : assignments.length + (assignments.length ? 1 : 0));
   const exportPath = `/courses/${ctx.courseId}/gradebook.xlsx${group ? `?group_id=${group}` : ''}`;
-  const maxPoints = assignments.reduce((total, a) => total + a.max_score, 0);
   let rowNumber = 2;
 
   return (
@@ -108,7 +107,7 @@ export default function Gradebook({ ctx, assignmentId }) {
                   const length = assignments.filter((a) => a.type === type).length;
                   return length > 0 && <th key={type} scope="colgroup" colSpan={length} className={`band-${type}`}>{label}</th>;
                 })}
-                {!sheet && assignments.length > 0 && <th colSpan={2} className="band-final">По курсу</th>}
+                {!sheet && assignments.length > 0 && <th className="band-final">По курсу</th>}
               </tr>
               <tr className="sheet-labels"><th className="sheet-number">2</th>
                 {sheet ? <>
@@ -116,7 +115,6 @@ export default function Gradebook({ ctx, assignmentId }) {
                   <th scope="col">Итог<small>из {fmtScore(sheet.max_score)}</small></th>
                 </> : assignments.map((a) => <th scope="col" key={a.id}><a href={`${base}/${a.id}`} title="Открыть детализацию">{a.title}</a><small>из {fmtScore(a.max_score)}</small></th>)}
                 {!sheet && assignments.length > 0 && <th title="Среднее по выставленным оценкам за ДЗ и КР">Средний балл</th>}
-                {!sheet && assignments.length > 0 && <th title="Сумма выставленных итоговых баллов по ДЗ и КР">Набрано<small>из {fmtScore(maxPoints)}</small></th>}
               </tr>
             </thead>
             <tbody>
@@ -133,7 +131,6 @@ export default function Gradebook({ ctx, assignmentId }) {
                       <td className="sheet-final"><Score cell={r.cells[sheet.id]} base={ctx.base} /></td>
                     </> : assignments.map((a) => <td key={a.id}><Score cell={r.cells[a.id]} base={ctx.base} /></td>)}
                     {!sheet && assignments.length > 0 && <td className="sheet-final">{average(Object.values(r.cells).map((c) => c?.final_score))}</td>}
-                    {!sheet && assignments.length > 0 && <td className="sheet-final">{r.awarded_points != null && fmtScore(r.awarded_points)}</td>}
                   </tr>
                 ))}
               </Fragment>)}
@@ -144,7 +141,7 @@ export default function Gradebook({ ctx, assignmentId }) {
                   <td>{average(filtered.map((r) => r.cells[sheet.id]?.final_score))}</td>
                 </> : <>
                   {assignments.map((a) => <td key={a.id}>{average(filtered.map((r) => r.cells[a.id]?.final_score))}</td>)}
-                  <td colSpan={2} />
+                  <td />
                 </>}
               </tr>}
             </tbody>

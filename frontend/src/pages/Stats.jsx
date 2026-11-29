@@ -1,17 +1,15 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ROLE, fmtDateTime, fmtScore, useLoad } from '../lib';
-import { Badge, Button, Card, Empty, ErrorBox, Loading, useApp } from '../ui';
-import { RecheckModal } from './Submission';
+import { Badge, Button, Card, Empty, ErrorBox, Loading } from '../ui';
 
 function Deviation({ value }) {
   if (value === null || value === undefined) return <span className="muted">—</span>;
-  const tone = Math.abs(value) >= 1 ? (value > 0 ? 'warn' : 'info') : 'muted';
   const text = `${value > 0 ? '+' : ''}${fmtScore(value)}`;
-  return <Badge tone={tone} title="Средняя разница с оценками остальных по тем же заданиям">{text}</Badge>;
+  return <span title="Средняя разница со средними баллами по тем же заданиям">{text}</span>;
 }
 
-function Progress({ ctx }) {
-  const { data } = useLoad(`/courses/${ctx.courseId}/progress`);
+function Progress({ ctx, qs }) {
+  const { data } = useLoad(`/courses/${ctx.courseId}/progress?${qs}`);
   if (!data) return null;
   const items = data.items.filter((a) => a.reviewers.length || a.undistributed);
   if (!items.length) return null;
@@ -20,7 +18,7 @@ function Progress({ ctx }) {
       {items.map((a) => (
         <div key={a.id} className="progress-block">
           <div className="progress-head">
-            <strong>{a.type_name}: {a.title}</strong>
+            <strong>{a.title}</strong>
             <span className="muted small">проверка до {fmtDateTime(a.review_deadline)}</span>
             {a.undistributed > 0 && <Badge tone="warn">не распределено: {a.undistributed}</Badge>}
           </div>
@@ -39,76 +37,72 @@ function Progress({ ctx }) {
 }
 
 export default function Stats({ ctx }) {
-  const { toast } = useApp();
   const [f, setF] = useState({ assignment_id: '', group_id: '' });
-  const [modal, setModal] = useState(null);
+  const [expanded, setExpanded] = useState(null);
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const { data, error, loading, reload } = useLoad(`/courses/${ctx.courseId}/stats?${qs}`);
   const { data: alist } = useLoad(`/courses/${ctx.courseId}/assignments`);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const set = (k) => (e) => { setExpanded(null); setF({ ...f, [k]: e.target.value }); };
 
   return (
     <div>
       <div className="section-head">
         <div>
           <h2>Статистика по ассистентам</h2>
-          <p className="muted">Работы распределяются случайно, поэтому разница средних оценок между ассистентами — это разница в строгости проверки.</p>
+
         </div>
-        <div className="actions">
+        </div>
+      <Card title="Фильтры статистики проверок">
+        <div className="stats-filters"><label>Задание
           <select value={f.assignment_id} onChange={set('assignment_id')} aria-label="Задание">
             <option value="">Все задания</option>
-            {(alist?.items || []).filter((a) => a.status !== 'draft').map((a) => <option key={a.id} value={a.id}>{a.type_name}: {a.title}</option>)}
+            {(alist?.items || []).filter((a) => a.status !== 'draft').map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
           </select>
-          <select value={f.group_id} onChange={set('group_id')} aria-label="Группа">
+          </label><label>Группа студентов<select value={f.group_id} onChange={set('group_id')} aria-label="Группа">
             <option value="">Все группы</option>
             {ctx.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          </select></label>
         </div>
-      </div>
+      </Card>
       {loading && !data && <Loading />}
       <ErrorBox error={error} onRetry={reload} />
-      {data && (
-        data.reviewed === 0 ? <Empty title="Проверенных работ пока нет">Статистика появится после первых проверок.</Empty> : (
+      {data && !loading && (
+        !data.reviewers.some(r => r.assigned) ? <Empty title="Проверенных работ пока нет">Статистика появится после первых проверок.</Empty> : (
           <Card title={`Проверено работ: ${data.reviewed} · средняя оценка ${fmtScore(data.overall_avg)}`}>
             <div className="table-wrap">
-              <table className="table">
+              <table className="table stats-table">
                 <thead>
-                  <tr><th>Проверяющий</th><th className="num">Назначено</th><th className="num">Проверено</th>
-                    <th className="num">Средняя оценка</th><th className="num">Отклонение</th>
-                    <th className="num">Время, среднее</th><th className="num">Время, медиана</th><th /></tr>
+                  <tr><th>Проверяющий</th><th className="num">Получено<br />работ</th><th className="num">Проверка<br />завершена</th>
+                    <th className="num">Средний балл<br />за работу</th><th className="num">Разница со средним<br />по заданию</th>
+                    <th className="num">Среднее время<br />на работу</th><th className="num">Медиана времени<br />на работу</th><th /></tr>
                 </thead>
                 <tbody>
                   {data.reviewers.map((r) => (
-                    <tr key={r.member_id} className={r.flag ? 'row-flag' : ''}>
+                    <Fragment key={r.member_id}><tr>
                       <td>{r.full_name} <span className="muted small">{ROLE[r.role].toLowerCase()}</span>
-                        {r.flag && <div><Badge tone="warn">заметное отклонение</Badge></div>}</td>
+                        {r.flag && <div><span className="small muted">заметное отклонение</span></div>}</td>
                       <td className="num">{r.assigned}</td>
-                      <td className="num">{r.done}{r.pending > 0 && <span className="muted small"> (+{r.pending})</span>}</td>
+                      <td className="num">{r.done}{r.pending > 0 && <span className="muted small"> · в очереди {r.pending}</span>}</td>
                       <td className="num">{fmtScore(r.avg_score)}</td>
                       <td className="num"><Deviation value={r.deviation} /></td>
                       <td className="num">{r.avg_minutes !== null ? `${r.avg_minutes} мин` : '—'}</td>
                       <td className="num">{r.median_minutes !== null ? `${r.median_minutes} мин` : '—'}</td>
-                      <td>{ctx.perm.can_recheck && r.done > 0 && (
-                        <Button kind={r.flag ? 'primary' : 'ghost'} small onClick={() => setModal(r)}>На перепроверку</Button>)}</td>
+                      <td>{r.assigned > 0 && (
+                        <Button kind="secondary" small aria-expanded={expanded === r.member_id} onClick={() => setExpanded(expanded === r.member_id ? null : r.member_id)}>{expanded === r.member_id ? 'Скрыть работы' : 'Посмотреть работы'}</Button>)}</td>
                     </tr>
+                    {expanded === r.member_id && <tr><td colSpan={8}><ul className="plain-list">
+                      {r.works.map(w => <li key={w.submission_id}><a href={`${ctx.base}/s/${w.submission_id}`}>{w.student} · {w.assignment_title}</a>
+                        {' · '}{w.status === 'done' ? fmtScore(w.score) + ' балл.' : 'Проверка не завершена'}</li>)}
+                    </ul></td></tr>}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="muted small">
-              Отклонение — насколько оценки проверяющего в среднем выше (+) или ниже (−) оценок остальных за те же задания.
-              «Заметное» — от {fmtScore(data.flag_threshold)} балла при {data.flag_min_reviews}+ проверках. Медиана времени устойчивее
-              среднего: если работу открыли и отложили, среднее раздувается.
-            </p>
           </Card>
         )
       )}
-      <Progress ctx={ctx} />
-      {modal && (
-        <RecheckModal ctx={ctx} fromReviewer={modal.member_id} exclude={modal.member_id}
-          assignmentId={f.assignment_id ? Number(f.assignment_id) : null}
-          onClose={() => setModal(null)} onDone={(msg) => { setModal(null); toast(msg); reload(); }} />
-      )}
+      <Progress key={qs} ctx={ctx} qs={qs} />
     </div>
   );
 }

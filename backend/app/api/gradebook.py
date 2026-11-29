@@ -116,7 +116,7 @@ def gradebook_xlsx(course_id):
             sheet.column_dimensions[cell.column_letter].width = {1: 34, 2: 13, 3: 30}.get(cell.column, 23)
 
     fills = [colors[a["type"]] for a in cols]
-    header(ws, labels + (["Средний балл", "Набрано баллов"] if cols else []), fills + (["FFF2CC"] * 2 if cols else []))
+    header(ws, labels + (["Средний балл"] if cols else []), fills + (["FFF2CC"] if cols else []))
     header(who, labels, fills)
     detail_sheets = {}
     work_numbers = {"hw": 0, "test": 0}
@@ -156,7 +156,6 @@ def gradebook_xlsx(course_id):
         if cols:
             score_range = f"D{number}:{get_column_letter(3 + len(cols))}{number}"
             ws.cell(number, 4 + len(cols), average_formula(score_range))
-            ws.cell(number, 5 + len(cols), f'=IF(COUNT({score_range}),SUM({score_range}),"")')
         add_row(who, roster + reviewers)
     for sheet in wb:
         header_row = 2 if sheet.title not in (ws.title, who.title) else 1

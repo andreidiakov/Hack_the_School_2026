@@ -29,7 +29,8 @@ def stats(course_id):
         cond += " AND st.group_id = ?"
         args.append(gid)
     rows = q(f"""SELECT r.id, r.reviewer_id, r.status, r.score, r.started_at, r.finished_at,
-                        a.id AS assignment_id, a.max_score
+                        a.id AS assignment_id, a.max_score, s.id AS submission_id,
+                        st.full_name AS student, a.title AS assignment_title
                  FROM reviews r
                  JOIN submissions s ON s.id = r.submission_id
                  JOIN assignments a ON a.id = s.assignment_id
@@ -53,6 +54,8 @@ def stats(course_id):
         dev = statistics.fmean([r["score"] - mean[r["assignment_id"]] for r in md]) if md else None
         out.append({
             "member_id": m["id"], "full_name": m["full_name"], "role": m["role"],
+            "works": [{k: r[k] for k in ("submission_id", "student", "assignment_title", "score", "status")}
+                      for r in sorted(mine, key=lambda r: (r["student"], r["assignment_id"]))],
             "assigned": len(mine), "done": len(md), "pending": len(mine) - len(md),
             "avg_score": round(statistics.fmean([r["score"] for r in md]), 2) if md else None,
             "deviation": round(dev, 2) if dev is not None else None,
@@ -71,23 +74,26 @@ def stats(course_id):
 def progress(course_id):
     course_or_404(course_id)
     need_manager(course_id)
+    aid = request.args.get("assignment_id", type=int)
+    gid = request.args.get("group_id", type=int)
     now = now_iso()
     assignments = q("""SELECT id, type, title, submission_deadline, review_deadline FROM assignments
-                       WHERE course_id = ? AND status <> 'draft' ORDER BY submission_deadline""", (course_id,))
+                       WHERE course_id = ? AND status <> 'draft' AND (? IS NULL OR id = ?) ORDER BY submission_deadline""", (course_id, aid, aid))
     out = []
     for a in assignments:
         rows = q("""SELECT cm.id AS member_id, cm.full_name, COUNT(r.id) AS assigned,
                            SUM(r.status = 'done') AS done
                     FROM reviews r JOIN submissions s ON s.id = r.submission_id
                     JOIN course_members cm ON cm.id = r.reviewer_id
-                    WHERE s.assignment_id = ? AND r.kind = 'primary'
-                    GROUP BY cm.id ORDER BY cm.full_name""", (a["id"],))
+                    JOIN course_members st ON st.id = s.student_id
+                    WHERE s.assignment_id = ? AND r.kind = 'primary' AND (? IS NULL OR st.group_id = ?)
+                    GROUP BY cm.id ORDER BY cm.full_name""", (a["id"], gid, gid))
         overdue = a["review_deadline"] <= now
         for r in rows:
             r["done"] = r["done"] or 0
             r["overdue"] = (r["assigned"] - r["done"]) if overdue else 0
-        undistributed = q("SELECT COUNT(*) n FROM submissions WHERE assignment_id = ? AND status = 'submitted'",
-                          (a["id"],))[0]["n"]
+        undistributed = q("SELECT COUNT(*) n FROM submissions s JOIN course_members st ON st.id = s.student_id WHERE s.assignment_id = ? AND s.status = 'submitted' AND (? IS NULL OR st.group_id = ?)",
+                          (a["id"], gid, gid))[0]["n"]
         out.append({**a, "type_name": TYPE_NAMES[a["type"]], "reviewers": rows, "undistributed": undistributed,
                     "review_overdue": overdue})
     return {"items": out}
