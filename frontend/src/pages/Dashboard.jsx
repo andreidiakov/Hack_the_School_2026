@@ -11,7 +11,7 @@ const sections = [
   { path: '/gradebooks', label: 'Ведомости', icon: 'gradebooks', suffix: '/gradebook', roles: ['teacher', 'senior_assistant'] },
   { path: '/queues', label: 'Очередь проверки', icon: 'queues', suffix: '/queue', roles: ['assistant', 'senior_assistant'] },
   { path: '/works', label: 'Мои работы', icon: 'works', suffix: '', roles: ['student'] },
-  { path: '/simulation', label: 'Симуляция', icon: 'stats', suffix: '', roles: ['teacher', 'senior_assistant'] },
+  { path: '/simulation', label: 'Симуляция', icon: 'stats', suffix: '', roles: ['teacher'] },
 ];
 
 export default function Dashboard({ path, notifications }) {

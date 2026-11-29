@@ -65,7 +65,27 @@ def test_distribution_simulation(app, c):
     assert r["totals"] == {"submitted": 2400, "assigned": 2400, "unassigned": 0, "limit_violations": 0}
     assert sum(g["size"] for g in r["groups"]) == 200 and len(r["groups"]) == 8
     assert all(abs(g["size"] - 25) <= 5 for g in r["groups"])
-    assert r["fixed"]["top_max"] == 12 and r["fixed"]["distinct_avg"] == 1
+    assert r["fixed"]["top_max"] == 12 and r["fixed"]["manual"] > 0   # закреплённый: лимиты разруливают руками
+    assert len(r["limits"]) == 23 and r["dropouts"] == [] and len(r["samples"]) == 3
     assert r["algo"]["distinct_min"] >= 6          # каждый студент видит много разных проверяющих
     assert r["algo"]["top_max"] <= 3               # к одному и тому же — не больше трёх работ из 12
     assert max(r["algo"]["max_group_share"]) < 0.25  # ни у кого не «своя» группа
+
+
+def test_simulation_custom_limits_and_dropouts(app, c):
+    T = register(c, "teacher@hse.ru", "Иванова Анна")
+    make_teacher(app, "teacher@hse.ru")
+    limits = [{"hw": h, "member": "Старший", "limit": 3} for h in range(1, 13)] + [{"hw": 2, "member": "Ассистент 1", "limit": 0},
+                                                                               {"hw": 99, "member": "Ассистент 1", "limit": 5},
+                                                                               {"hw": 3, "member": "Никто", "limit": 5}]
+    base = ok(c.post("/api/simulation/distribution", json={"limits": limits}, headers=T))
+    assert base["params"]["limits"] == "custom" and len(base["limits"]) == 13   # чужие и лишние отброшены
+    staff = {s["name"]: s for s in base["staff"]}
+    assert staff["Ассистент 1"]["per_hw"][1] == 0 and max(staff["Старший"]["per_hw"]) <= 3
+    drop = ok(c.post("/api/simulation/distribution", json={"limits": limits, "dropouts": "auto"}, headers=T))
+    assert [(d["short"], d["from"], d["to"]) for d in drop["dropouts"]] == [("А2", 3, 5), ("А6", 9, 11)]
+    staff = {s["name"]: s for s in drop["staff"]}
+    assert staff["Ассистент 2"]["per_hw"][2:5] == [0, 0, 0] and staff["Ассистент 6"]["per_hw"][8:11] == [0, 0, 0]
+    assert drop["totals"]["unassigned"] == 0 and drop["totals"]["limit_violations"] == 0
+    assert drop["fixed"]["manual"] > base["fixed"]["manual"]
+    assert [s["name"] for s in drop["samples"]] == [s["name"] for s in base["samples"]]   # те же студенты для сравнения
